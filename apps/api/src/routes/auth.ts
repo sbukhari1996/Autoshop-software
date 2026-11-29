@@ -4,6 +4,7 @@ import { ApiError, asyncHandler } from '../errors.js';
 import { hashPassword, requireAuth, signToken, verifyPassword, type AuthUser } from '../auth.js';
 import { requiredText } from '../validation.js';
 import { clearLoginFailures, isLoginBlocked, recordLoginFailure } from '../loginLimiter.js';
+import { matchTotp, newTotpSecret, totpUri } from '../totp.js';
 
 export function createAuthRouter(prisma: PrismaClient) {
   const router = Router();
@@ -24,12 +25,13 @@ export function createAuthRouter(prisma: PrismaClient) {
         data: { organizationId: organization.id, userId: user.id, role: 'admin' },
       });
     }
-    res.status(201).json({ user: publicUser(user), token: signToken({ sub: user.id, email: user.email, role: user.role }) });
+    res.status(201).json({ user: publicUser(user), token: signToken({ sub: user.id, email: user.email, role: user.role, ver: user.tokenVersion }) });
   }));
 
   router.post('/login', asyncHandler(async (req, res) => {
     const email = requiredText(req.body.email, 'email').trim().toLowerCase();
     const password = requiredText(req.body.password, 'password').trim();
+    const totpCode = typeof req.body.totpCode === 'string' ? req.body.totpCode.trim() : '';
     const ip = req.ip || 'unknown';
     if (isLoginBlocked(email, ip)) throw new ApiError(429, 'Too many failed sign-in attempts. Try again in 15 minutes.');
     const user = await prisma.user.findUnique({ where: { email } });
@@ -37,9 +39,19 @@ export function createAuthRouter(prisma: PrismaClient) {
       recordLoginFailure(email, ip);
       throw new ApiError(401, 'Invalid email or password');
     }
+    if (user.totpEnabled) {
+      if (!totpCode) throw new ApiError(401, 'Enter the 6-digit code from your authenticator app');
+      // A code is accepted once: its time step must be newer than the last one used.
+      const step = user.totpSecret ? matchTotp(user.totpSecret, totpCode) : null;
+      if (step === null || step <= (user.totpLastStep ?? -1)) {
+        recordLoginFailure(email, ip);
+        throw new ApiError(401, 'Invalid authenticator code');
+      }
+      await prisma.user.update({ where: { id: user.id }, data: { totpLastStep: step } });
+    }
 
-    clearLoginFailures(email);
-    res.json({ user: publicUser(user), token: signToken({ sub: user.id, email: user.email, role: user.role }) });
+    clearLoginFailures(email, ip);
+    res.json({ user: publicUser(user), token: signToken({ sub: user.id, email: user.email, role: user.role, ver: user.tokenVersion }) });
   }));
 
   router.post('/change-password', requireAuth, asyncHandler(async (req, res) => {
@@ -50,8 +62,15 @@ export function createAuthRouter(prisma: PrismaClient) {
     const user = await prisma.user.findUnique({ where: { id: authUser.sub } });
     if (!user) throw new ApiError(401, 'Authentication required');
     if (!(await verifyPassword(currentPassword, user.password))) throw new ApiError(400, 'Current password is incorrect');
-    await prisma.user.update({ where: { id: user.id }, data: { password: await hashPassword(newPassword) } });
-    res.json({ message: 'Password changed successfully' });
+    // Bumping tokenVersion signs out every other session, including any stolen token.
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: { password: await hashPassword(newPassword), mustChangePassword: false, tokenVersion: { increment: 1 } },
+    });
+    res.json({
+      message: 'Password changed successfully',
+      token: signToken({ sub: user.id, email: user.email, role: user.role, organizationId: authUser.organizationId, ver: updated.tokenVersion }),
+    });
   }));
 
   router.get('/session', requireAuth, asyncHandler(async (_req, res) => {
@@ -60,7 +79,43 @@ export function createAuthRouter(prisma: PrismaClient) {
     if (!user) throw new ApiError(401, 'Authentication required');
     const memberships = await prisma.organizationMembership.findMany({ where: { userId: user.id }, include: { organization: true }, orderBy: { createdAt: 'asc' } });
     const active = memberships.find((membership) => membership.organizationId === authUser.organizationId) || memberships[0];
-    res.json({ user: publicUser(user), organizations: memberships.map(({ organization, role }) => ({ ...organization, role })), activeOrganization: active ? { ...active.organization, role: active.role } : null, activeRole: active?.role || null });
+    res.json({
+      user: { ...publicUser(user), mustChangePassword: user.mustChangePassword, twoFactorEnabled: user.totpEnabled },
+      organizations: memberships.map(({ organization, role }) => ({ ...organization, role })),
+      activeOrganization: active ? { ...active.organization, role: active.role } : null,
+      activeRole: active?.role || null,
+    });
+  }));
+
+  router.post('/2fa/setup', requireAuth, asyncHandler(async (_req, res) => {
+    const authUser = res.locals.user as AuthUser;
+    const user = await prisma.user.findUnique({ where: { id: authUser.sub } });
+    if (!user) throw new ApiError(401, 'Authentication required');
+    if (user.totpEnabled) throw new ApiError(400, 'Two-factor authentication is already on');
+    const secret = newTotpSecret();
+    await prisma.user.update({ where: { id: user.id }, data: { totpSecret: secret } });
+    res.json({ secret, otpauthUri: totpUri(secret, user.email) });
+  }));
+
+  router.post('/2fa/enable', requireAuth, asyncHandler(async (req, res) => {
+    const authUser = res.locals.user as AuthUser;
+    const code = requiredText(req.body.code, 'code').trim();
+    const user = await prisma.user.findUnique({ where: { id: authUser.sub } });
+    if (!user) throw new ApiError(401, 'Authentication required');
+    if (!user.totpSecret) throw new ApiError(400, 'Start two-factor setup first');
+    if (matchTotp(user.totpSecret, code) === null) throw new ApiError(400, 'Code does not match. Enter the code currently shown in your app.');
+    await prisma.user.update({ where: { id: user.id }, data: { totpEnabled: true } });
+    res.json({ message: 'Two-factor authentication is on' });
+  }));
+
+  router.post('/2fa/disable', requireAuth, asyncHandler(async (req, res) => {
+    const authUser = res.locals.user as AuthUser;
+    const password = requiredText(req.body.password, 'password');
+    const user = await prisma.user.findUnique({ where: { id: authUser.sub } });
+    if (!user) throw new ApiError(401, 'Authentication required');
+    if (!(await verifyPassword(password, user.password))) throw new ApiError(400, 'Password is incorrect');
+    await prisma.user.update({ where: { id: user.id }, data: { totpEnabled: false, totpSecret: null } });
+    res.json({ message: 'Two-factor authentication is off' });
   }));
 
   router.post('/organizations', requireAuth, asyncHandler(async (req, res) => {
@@ -69,7 +124,7 @@ export function createAuthRouter(prisma: PrismaClient) {
     const slug = (String(req.body.slug || name).trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'organization');
     const organization = await prisma.organization.create({ data: { name, slug, memberships: { create: { userId: authUser.sub, role: 'owner' } } }, include: { memberships: true } });
     const membership = organization.memberships[0];
-    res.status(201).json({ organization: { id: organization.id, name: organization.name, slug: organization.slug }, membership: { role: membership.role }, token: signToken({ sub: authUser.sub, email: authUser.email, role: membership.role, organizationId: organization.id }) });
+    res.status(201).json({ organization: { id: organization.id, name: organization.name, slug: organization.slug }, membership: { role: membership.role }, token: signToken({ sub: authUser.sub, email: authUser.email, role: membership.role, organizationId: organization.id, ver: authUser.ver }) });
   }));
 
   router.post('/organizations/:organizationId/select', requireAuth, asyncHandler(async (req, res) => {
@@ -77,7 +132,7 @@ export function createAuthRouter(prisma: PrismaClient) {
     const organizationId = requiredText(req.params.organizationId, 'organizationId');
     const membership = await prisma.organizationMembership.findUnique({ where: { organizationId_userId: { organizationId, userId: authUser.sub } }, include: { organization: true } });
     if (!membership) throw new ApiError(403, 'You are not a member of this organization');
-    res.json({ organization: { id: membership.organization.id, name: membership.organization.name, slug: membership.organization.slug }, role: membership.role, token: signToken({ sub: authUser.sub, email: authUser.email, role: membership.role, organizationId }) });
+    res.json({ organization: { id: membership.organization.id, name: membership.organization.name, slug: membership.organization.slug }, role: membership.role, token: signToken({ sub: authUser.sub, email: authUser.email, role: membership.role, organizationId, ver: authUser.ver }) });
   }));
 
   return router;

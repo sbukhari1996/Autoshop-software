@@ -63,7 +63,7 @@ export function createInvoicesRouter(prisma: PrismaClient) {
       const discount = parseDiscount(req.body);
       const totals = totalsFor(lineItems, req.body.taxRate, discount);
       const invoiceNumber = optionalText(req.body.invoiceNumber, 'invoiceNumber') || await nextInvoiceNumber(tx);
-      return tx.invoice.create({ data: { invoiceNumber, customerId: links.customerId, jobId: links.jobId, claimId: links.claimId, ...parseWalkInDetails(req.body), status: req.body.status === undefined ? 'draft' : validate(req.body.status, statuses, 'status'), issueDate: req.body.issueDate ? parseDate(req.body.issueDate, 'issueDate') : new Date(), dueDate: req.body.dueDate ? parseDate(req.body.dueDate, 'dueDate') : undefined, subtotal: totals.subtotal, discountType: discount.type, discountValue: discount.value, discountAmount: totals.discountAmount, tax: totals.tax, total: totals.total, amountPaid: 0, balanceDue: totals.total, notes: optionalText(req.body.notes, 'notes'), lineItems: { create: lineItems } }, include: { lineItems: true, payments: true } });
+      return tx.invoice.create({ data: { invoiceNumber, customerId: links.customerId, jobId: links.jobId, claimId: links.claimId, ...parseWalkInDetails(req.body), status: req.body.status === undefined ? 'draft' : validate(req.body.status, statuses, 'status'), issueDate: req.body.issueDate ? parseDate(req.body.issueDate, 'issueDate') : new Date(), dueDate: req.body.dueDate ? parseDate(req.body.dueDate, 'dueDate') : undefined, subtotal: totals.subtotal, discountType: discount.type, discountValue: discount.value, discountAmount: totals.discountAmount, tax: totals.tax, total: totals.total, amountPaid: 0, balanceDue: totals.total, notes: optionalText(req.body.notes, 'notes'), lineItems: { create: withShop(lineItems, res) } }, include: { lineItems: true, payments: true } });
     });
     res.status(201).json(invoice);
   }));
@@ -83,7 +83,7 @@ export function createInvoicesRouter(prisma: PrismaClient) {
     const totals = totalsFor(lineItems, req.body.taxRate);
     const invoice = await prisma.$transaction(async (tx) => {
       const invoiceNumber = optionalText(req.body.invoiceNumber, 'invoiceNumber') || await nextInvoiceNumber(tx);
-      return tx.invoice.create({ data: { invoiceNumber, customerId: job.customerId, jobId: job.id, claimId: job.claimId, status: 'sent', issueDate: new Date(), subtotal: totals.subtotal, tax: totals.tax, total: totals.total, balanceDue: totals.total, notes: 'Generated from completed job work and expenses', lineItems: { create: lineItems } }, include: { customer: true, job: { select: { id: true, jobNumber: true } }, claim: { select: { id: true, claimNumber: true } }, lineItems: true, payments: true } });
+      return tx.invoice.create({ data: { invoiceNumber, customerId: job.customerId, jobId: job.id, claimId: job.claimId, status: 'sent', issueDate: new Date(), subtotal: totals.subtotal, tax: totals.tax, total: totals.total, balanceDue: totals.total, notes: 'Generated from completed job work and expenses', lineItems: { create: withShop(lineItems, res) } }, include: { customer: true, job: { select: { id: true, jobNumber: true } }, claim: { select: { id: true, claimNumber: true } }, lineItems: true, payments: true } });
     });
     res.status(201).json(invoice);
   }));
@@ -105,7 +105,7 @@ export function createInvoicesRouter(prisma: PrismaClient) {
       if (lineItems) await tx.invoiceLineItem.deleteMany({ where: { invoiceId: id } });
       const amountPaid = existing.amountPaid;
       const total = totals?.total ?? existing.total;
-      return tx.invoice.update({ where: { id }, data: { customerId: links.customerId, jobId: links.jobId, claimId: links.claimId, ...parseWalkInDetails(req.body), status: req.body.status === undefined ? undefined : validate(req.body.status, statuses, 'status'), issueDate: req.body.issueDate === undefined ? undefined : parseDate(req.body.issueDate, 'issueDate'), dueDate: req.body.dueDate === undefined ? undefined : (req.body.dueDate ? parseDate(req.body.dueDate, 'dueDate') : null), subtotal: totals?.subtotal, discountType: totals ? discount.type : undefined, discountValue: totals ? discount.value : undefined, discountAmount: totals?.discountAmount, tax: totals?.tax, total, balanceDue: Math.max(0, total - amountPaid), notes: req.body.notes === undefined ? undefined : optionalText(req.body.notes, 'notes'), lineItems: lineItems ? { create: lineItems } : undefined }, include: { lineItems: true, payments: true } });
+      return tx.invoice.update({ where: { id }, data: { customerId: links.customerId, jobId: links.jobId, claimId: links.claimId, ...parseWalkInDetails(req.body), status: req.body.status === undefined ? undefined : validate(req.body.status, statuses, 'status'), issueDate: req.body.issueDate === undefined ? undefined : parseDate(req.body.issueDate, 'issueDate'), dueDate: req.body.dueDate === undefined ? undefined : (req.body.dueDate ? parseDate(req.body.dueDate, 'dueDate') : null), subtotal: totals?.subtotal, discountType: totals ? discount.type : undefined, discountValue: totals ? discount.value : undefined, discountAmount: totals?.discountAmount, tax: totals?.tax, total, balanceDue: Math.max(0, total - amountPaid), notes: req.body.notes === undefined ? undefined : optionalText(req.body.notes, 'notes'), lineItems: lineItems ? { create: withShop(lineItems, res) } : undefined }, include: { lineItems: true, payments: true } });
     });
     res.json(invoice);
   }));
@@ -237,7 +237,9 @@ function parseDiscount(body: Record<string, unknown>, existing?: { discountType:
   if (type === 'percent' && value > 100) throw new ApiError(400, 'discount percent cannot be over 100');
   return { type, value };
 }
-function routeParam(req: { params: Record<string, string | string[]> }, name: string) { const value = req.params[name]; if (typeof value !== 'string' || !value) throw new ApiError(400, `${name} is required`); return value; }
+// Nested line items are not stamped by the tenant guard, so set the shop here.
+function withShop<T extends object>(items: T[], res: { locals: Record<string, any> }) { return items.map((item) => ({ ...item, organizationId: res.locals.membership.organizationId })); }
+function routeParam(req:{ params: Record<string, string | string[]> }, name: string) { const value = req.params[name]; if (typeof value !== 'string' || !value) throw new ApiError(400, `${name} is required`); return value; }
 function parseDate(value: unknown, field: string) { const result = new Date(String(value)); if (Number.isNaN(result.getTime())) throw new ApiError(400, `${field} must be a valid date`); return result; }
 function positive(value: unknown) { const result = Number(value); if (!Number.isFinite(result) || result <= 0) throw new ApiError(400, 'amount must be a positive number'); return result; }
 function nonNegative(value: unknown) { const result = Number(value); if (!Number.isFinite(result) || result < 0) throw new ApiError(400, 'value must be a non-negative number'); return result; }
@@ -246,7 +248,7 @@ export async function nextInvoiceNumber(tx: Prisma.TransactionClient) {
   while (true) {
     const [{ number }] = await tx.$queryRaw<Array<{ number: bigint }>>`SELECT nextval('invoice_number_seq') AS number`;
     const invoiceNumber = `INV-${number}`;
-    if (!(await tx.invoice.findUnique({ where: { invoiceNumber }, select: { id: true } }))) return invoiceNumber;
+    if (!(await tx.invoice.findFirst({ where: { invoiceNumber }, select: { id: true } }))) return invoiceNumber;
   }
 }
 
