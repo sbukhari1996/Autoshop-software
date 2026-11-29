@@ -929,3 +929,8 @@ button.status-pill { border: 0; cursor: pointer; }
 .modal.job-modal { width: min(100%, 980px); }
 /* Dashboard follow-up rows open the claim. */
 .follow-up-dashboard-row { cursor: pointer; }
+
+/* Phone: sticky submit must keep the orange fill so its white label stays visible. */
+@media (max-width: 640px) {
+  .modal > .submit-button.orange-button { background: var(--orange); color: #fff; }
+}

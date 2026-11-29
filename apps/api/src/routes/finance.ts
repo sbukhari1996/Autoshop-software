@@ -16,7 +16,7 @@ import { createReconciliationRouter } from './reconciliation.js';
 
 const entryTypes = ['income', 'expense', 'transfer_in', 'transfer_out'] as const;
 const frequencies = ['weekly', 'monthly', 'yearly'] as const;
-const paymentMethods = ['cash', 'debit_card', 'credit_card', 'check', 'ach', 'other'] as const;
+const paymentMethods = ['cash', 'debit_card', 'credit_card', 'check', 'ach', 'zelle', 'other'] as const;
 const uploadDirectory = path.resolve(process.env.UPLOAD_DIR || 'uploads');
 const receiptUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 const bankStatementUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });

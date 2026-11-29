@@ -89,6 +89,7 @@ const paymentMethods = [
   ["credit_card", "Credit card"],
   ["check", "Check"],
   ["ach", "ACH"],
+  ["zelle", "Zelle"],
   ["other", "Other"],
 ];
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:4000/api";
@@ -439,8 +440,28 @@ export function BookkeepingView({
     const job = jobs.find((item) => item.id === jobId);
     setEntry({ ...entry, jobId, customerId: job?.customerId || entry.customerId, vehicleId: job ? job.vehicleId || "" : entry.vehicleId });
   }
+  function pickVehicle(vehicleId: string) {
+    const vehicle = vehicles.find((item) => item.id === vehicleId);
+    const vehicleJobs = jobs.filter((job) => job.vehicleId === vehicleId);
+    setEntry({ ...entry, vehicleId, customerId: vehicle?.customerId || entry.customerId, jobId: vehicleJobs.length === 1 ? vehicleJobs[0].id : "" });
+  }
+  function jobLabel(job: LedgerJob) {
+    const customer = customers.find((item) => item.id === job.customerId);
+    const vehicle = vehicles.find((item) => item.id === job.vehicleId);
+    return [job.jobNumber, customer && `${customer.firstName} ${customer.lastName}`, vehicle && carLabel(vehicle)].filter(Boolean).join(" · ");
+  }
+  function carOptionLabel(vehicle: LedgerVehicle) {
+    const customer = customers.find((item) => item.id === vehicle.customerId);
+    const vehicleJobs = jobs.filter((job) => job.vehicleId === vehicle.id).map((job) => job.jobNumber);
+    return [carLabel(vehicle), customer && `${customer.firstName} ${customer.lastName}`, vehicleJobs.join(", ")].filter(Boolean).join(" · ");
+  }
   function pickCustomer(customerId: string) {
-    setEntry({ ...entry, jobId: "", customerId, vehicleId: vehicles.some((vehicle) => vehicle.id === entry.vehicleId && vehicle.customerId === customerId) ? entry.vehicleId : "" });
+    const customerJobs = jobs.filter((job) => job.customerId === customerId);
+    const customerVehicles = vehicles.filter((vehicle) => vehicle.customerId === customerId);
+    const onlyJob = customerJobs.length === 1 ? customerJobs[0] : null;
+    const onlyVehicle = customerVehicles.length === 1 ? customerVehicles[0] : null;
+    const keepVehicle = vehicles.some((vehicle) => vehicle.id === entry.vehicleId && vehicle.customerId === customerId) ? entry.vehicleId : "";
+    setEntry({ ...entry, jobId: onlyJob?.id || "", customerId, vehicleId: onlyJob?.vehicleId || onlyVehicle?.id || keepVehicle });
   }
   async function uploadEntryReceipt(entryId: string, file: File) {
     setUploadingReceiptFor(entryId);
@@ -1294,8 +1315,8 @@ export function BookkeepingView({
                 Job
                 <select value={entry.jobId} onChange={(event) => pickJob(event.target.value)}>
                   <option value="">No job</option>
-                  {jobs.map((job) => (
-                    <option key={job.id} value={job.id}>{job.jobNumber}</option>
+                  {jobs.filter((job) => !entry.customerId || job.customerId === entry.customerId).map((job) => (
+                    <option key={job.id} value={job.id}>{jobLabel(job)}</option>
                   ))}
                 </select>
               </label>
@@ -1310,10 +1331,10 @@ export function BookkeepingView({
               </label>
               <label>
                 Car
-                <select value={entry.vehicleId} disabled={Boolean(entry.jobId)} onChange={(event) => setEntry({ ...entry, vehicleId: event.target.value })}>
+                <select value={entry.vehicleId} disabled={Boolean(entry.jobId)} onChange={(event) => pickVehicle(event.target.value)}>
                   <option value="">None</option>
                   {vehicles.filter((vehicle) => !entry.customerId || vehicle.customerId === entry.customerId).map((vehicle) => (
-                    <option key={vehicle.id} value={vehicle.id}>{carLabel(vehicle)}</option>
+                    <option key={vehicle.id} value={vehicle.id}>{carOptionLabel(vehicle)}</option>
                   ))}
                 </select>
               </label>
