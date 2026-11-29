@@ -98,6 +98,11 @@ docker compose -f docker-compose.invoice-test.yml up -d --build
 ```
 
 Open http://localhost:5174 and sign in with an existing account. The test API uses the same database, authentication secret, and uploads volume as the main local instance; it does not run migrations or seed/update an admin account. Changes made to invoices, payments, customers, or uploaded documents in the test instance affect the shared data. Stop the test instance with `docker compose -f docker-compose.invoice-test.yml down` (do not add `-v`).
+
+### Ubuntu production deployment
+
+The production server deploys the `main` branch. From the server checkout, run `bash scripts/deploy.sh` to fetch and fast-forward `main`, then rebuild and start the application. The script refuses to run with uncommitted checkout changes or a non-fast-forward branch; it does not discard local work. Back up the database before deploying migrations.
+
 ### Ubuntu production backups
 
 On the Ubuntu VM, `deploy/autoshop-backup.timer` runs the protected copy of `scripts/backup-linux.sh` installed at `/opt/autoshop/backup/backup-linux.sh` daily at 2:00 AM New York time. It creates verified PostgreSQL custom-format dumps for the shop and Documenso databases, and a legacy DocuSeal database dump when that database is still running. It also archives the API uploads volume and Documenso's root-only environment, Compose file, and signing certificate. A metadata manifest and separate SHA-256 checksums are stored under `/opt/autoshop/backups/daily/`. The script copies the complete backup into a client-side encrypted rclone crypt remote on Google Drive and verifies the remote copy by downloading and comparing its contents. The transfer uses `rclone copy` and never deletes remote files. Protect local backups as credentials are included in the Documenso recovery archive.
