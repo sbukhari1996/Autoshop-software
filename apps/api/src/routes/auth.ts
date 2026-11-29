@@ -5,6 +5,7 @@ import { hashPassword, requireAuth, signToken, verifyPassword, type AuthUser } f
 import { requiredText } from '../validation.js';
 import { clearLoginFailures, isLoginBlocked, recordLoginFailure } from '../loginLimiter.js';
 import { matchTotp, newTotpSecret, totpUri } from '../totp.js';
+import { accessMap } from '../access.js';
 
 export function createAuthRouter(prisma: PrismaClient) {
   const router = Router();
@@ -38,6 +39,9 @@ export function createAuthRouter(prisma: PrismaClient) {
     if (!user || !(await verifyPassword(password, user.password))) {
       recordLoginFailure(email, ip);
       throw new ApiError(401, 'Invalid email or password');
+    }
+    if (!(await prisma.organizationMembership.count({ where: { userId: user.id, active: true } }))) {
+      throw new ApiError(403, 'This account is deactivated. Ask an owner or admin to turn it back on.');
     }
     if (user.totpEnabled) {
       if (!totpCode) throw new ApiError(401, 'Enter the 6-digit code from your authenticator app');
@@ -77,13 +81,14 @@ export function createAuthRouter(prisma: PrismaClient) {
     const authUser = res.locals.user as AuthUser;
     const user = await prisma.user.findUnique({ where: { id: authUser.sub } });
     if (!user) throw new ApiError(401, 'Authentication required');
-    const memberships = await prisma.organizationMembership.findMany({ where: { userId: user.id }, include: { organization: true }, orderBy: { createdAt: 'asc' } });
+    const memberships = await prisma.organizationMembership.findMany({ where: { userId: user.id, active: true }, include: { organization: true }, orderBy: { createdAt: 'asc' } });
     const active = memberships.find((membership) => membership.organizationId === authUser.organizationId) || memberships[0];
     res.json({
       user: { ...publicUser(user), mustChangePassword: user.mustChangePassword, twoFactorEnabled: user.totpEnabled },
       organizations: memberships.map(({ organization, role }) => ({ ...organization, role })),
       activeOrganization: active ? { ...active.organization, role: active.role } : null,
       activeRole: active?.role || null,
+      access: active ? accessMap(active.role, active.permissions) : {},
     });
   }));
 
