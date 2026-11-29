@@ -5,10 +5,11 @@ import { ApiError } from './errors.js';
 import type { PrismaClient } from '@prisma/client';
 
 const deriveKey = promisify(pbkdf2);
-const tokenLifetimeSeconds = 60 * 60 * 24;
+// Shorter than before. Password changes and resets also revoke every token (see tokenVersion).
+const tokenLifetimeSeconds = 60 * 60 * 8;
 
-type TokenPayload = { sub: string; email: string; role: string; exp: number; organizationId?: string };
-const roles = ['owner', 'admin', 'manager', 'technician', 'parts_clerk', 'viewer'] as const;
+type TokenPayload = { sub: string; email: string; role: string; exp: number; ver: number; organizationId?: string };
+export const roles = ['owner', 'admin', 'manager', 'technician', 'parts_clerk', 'viewer'] as const;
 export type OrganizationRole = typeof roles[number];
 
 export async function hashPassword(password: string): Promise<string> {
@@ -35,6 +36,11 @@ function secret() {
   return process.env.AUTH_SECRET || devSecret;
 }
 
+let authPrisma: PrismaClient | null = null;
+export function setAuthPrisma(prisma: PrismaClient) {
+  authPrisma = prisma;
+}
+
 export function signToken(payload: Omit<TokenPayload, 'exp'>): string {
   const body = Buffer.from(JSON.stringify({ ...payload, exp: Math.floor(Date.now() / 1000) + tokenLifetimeSeconds })).toString('base64url');
   const signature = createHmac('sha256', secret()).update(body).digest('base64url');
@@ -59,10 +65,22 @@ export function readAuthToken(token: string): TokenPayload | null {
   return readToken(token);
 }
 
+// Pages a user may open while a temporary password still has to be replaced.
+const passwordChangeExempt = new Set(['/api/auth/change-password', '/api/auth/session']);
+
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {
   const header = req.header('authorization');
-  const payload = header?.startsWith('Bearer ') ? await readAuthToken(header.slice(7)) : null;
-  if (!payload) return next(new ApiError(401, 'Authentication required'));
+  const payload = header?.startsWith('Bearer ') ? readToken(header.slice(7)) : null;
+  if (!payload || !authPrisma) return next(new ApiError(401, 'Authentication required'));
+  try {
+    const user = await authPrisma.user.findUnique({ where: { id: payload.sub }, select: { tokenVersion: true, mustChangePassword: true } });
+    if (!user || user.tokenVersion !== payload.ver) return next(new ApiError(401, 'Your session has ended. Sign in again.'));
+    if (user.mustChangePassword && !passwordChangeExempt.has(req.originalUrl.split('?')[0])) {
+      return next(new ApiError(403, 'Set a new password before continuing'));
+    }
+  } catch (error) {
+    return next(error);
+  }
   res.locals.user = payload;
   return next();
 }
@@ -73,6 +91,15 @@ export function requireRole(...allowed: OrganizationRole[]) {
     if (!role || !allowed.includes(role)) return next(new ApiError(403, 'Insufficient organization permissions'));
     return next();
   };
+}
+
+// Role rules applied to every API request, so the server enforces them even if the screen hides a button.
+export function requiredRoles(method: string, path: string): OrganizationRole[] | null {
+  if (path.startsWith('/admin')) return ['owner', 'admin'];
+  if (/^\/finance\/(employees|payroll|bank|reconciliation|tax)/.test(path)) return ['owner', 'admin'];
+  if (path.startsWith('/finance')) return ['owner', 'admin', 'manager'];
+  if (method !== 'GET') return ['owner', 'admin', 'manager', 'technician', 'parts_clerk'];
+  return null;
 }
 
 export function protectMutations(prisma: PrismaClient) {
@@ -88,6 +115,10 @@ export function protectMutations(prisma: PrismaClient) {
         orderBy: { createdAt: 'asc' },
       }).then((membership) => {
         if (!membership) return next(new ApiError(403, 'An active organization membership is required'));
+        const allowed = requiredRoles(req.method, req.path);
+        if (allowed && !allowed.includes(membership.role as OrganizationRole)) {
+          return next(new ApiError(403, 'Your role cannot do this'));
+        }
         res.locals.membership = membership;
         return next();
       }).catch(next);

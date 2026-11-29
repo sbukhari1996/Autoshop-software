@@ -369,7 +369,7 @@ async function fetchJson<T>(
 }
 
 type Session = {
-  user: { id: string; name: string; email: string; role: string };
+  user: { id: string; name: string; email: string; role: string; mustChangePassword?: boolean; twoFactorEnabled?: boolean };
   organizations: Array<{ id: string; name: string; slug: string; role: string }>;
   activeOrganization: { id: string; name: string; slug: string; role: string } | null;
   activeRole: string | null;
@@ -418,6 +418,7 @@ function AuthScreen({
 }) {
   const [mode, setMode] = React.useState<"login" | "register">("login");
   const [form, setForm] = React.useState({ name: "", email: "", password: "" });
+  const [totpCode, setTotpCode] = React.useState("");
   const [error, setError] = React.useState("");
   const [loading, setLoading] = React.useState(false);
   async function submit(event: React.FormEvent) {
@@ -432,6 +433,7 @@ function AuthScreen({
           name: form.name.trim(),
           email: form.email.trim(),
           password: form.password.trim(),
+          totpCode: mode === "login" ? totpCode.trim() : undefined,
         }),
       });
       localStorage.setItem("repairos_token", result.token);
@@ -518,6 +520,12 @@ function AuthScreen({
             }
           />
         </label>
+        {mode === "login" && (
+          <label>
+            Authenticator code (if two-factor is on)
+            <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6-digit code" value={totpCode} onChange={(event) => setTotpCode(event.target.value)} />
+          </label>
+        )}
         <label>
           Password
           <input
@@ -607,6 +615,7 @@ function App() {
   const [profileOpen, setProfileOpen] = React.useState(false);
   const [profileMenuAnchor, setProfileMenuAnchor] = React.useState<"sidebar" | "topbar">("sidebar");
   const [passwordDialogOpen, setPasswordDialogOpen] = React.useState(false);
+  const [securityDialog, setSecurityDialog] = React.useState<"2fa" | "users" | null>(null);
   const [dismissedNotifications, setDismissedNotifications] = React.useState<string[]>([]);
   React.useEffect(() => {
     if (!mobileNavOpen) return;
@@ -820,6 +829,7 @@ function App() {
       : <AuthScreen onAuthenticated={setToken} onBack={() => setEntry("landing")} />;
   }
   if (sessionLoading || !session) return <div className="auth-shell"><div className="auth-loading">Loading your workspace...</div></div>;
+  if (session.user.mustChangePassword) return <ForcedPasswordChange onDone={setToken} />;
   if (!session.activeOrganization) return <OrganizationSetup session={session} onSelected={setToken} />;
   const organizationName = session.activeOrganization.name || DEFAULT_ORGANIZATION;
   return (
@@ -879,7 +889,7 @@ function App() {
             </div>
             <span className="more">...</span>
           </button>
-          {profileOpen && profileMenuAnchor === "sidebar" && <div className="profile-menu sidebar-profile-menu"><strong>{session.user.name || "Shop admin"}</strong><small>{session.user.email}</small><button type="button" onClick={() => { setProfileOpen(false); setPasswordDialogOpen(true); }}>Change password</button><button type="button" onClick={logout}>Log out</button></div>}
+          {profileOpen && profileMenuAnchor === "sidebar" && <div className="profile-menu sidebar-profile-menu"><strong>{session.user.name || "Shop admin"}</strong><small>{session.user.email}</small><button type="button" onClick={() => { setProfileOpen(false); setPasswordDialogOpen(true); }}>Change password</button><button type="button" onClick={() => { setProfileOpen(false); setSecurityDialog("2fa"); }}>Two-factor authentication</button>{(session.activeRole === "owner" || session.activeRole === "admin") && <button type="button" onClick={() => { setProfileOpen(false); setSecurityDialog("users"); }}>Manage users</button>}<button type="button" onClick={logout}>Log out</button></div>}
         </div>
       </aside>
       {notificationsOpen && <div className="notification-panel" data-popover-root>
@@ -928,7 +938,7 @@ function App() {
               <i />
             </button>
             <button className="top-avatar profile-trigger" onClick={() => toggleProfileMenu("topbar")} aria-label="Open profile menu" aria-expanded={profileOpen && profileMenuAnchor === "topbar"}>SB</button>
-            {profileOpen && profileMenuAnchor === "topbar" && <div className="profile-menu top-profile-menu"><strong>{session.user.name || "Shop admin"}</strong><small>{session.user.email}</small><button type="button" onClick={() => { setProfileOpen(false); setPasswordDialogOpen(true); }}>Change password</button><button type="button" onClick={logout}>Log out</button></div>}
+            {profileOpen && profileMenuAnchor === "topbar" && <div className="profile-menu top-profile-menu"><strong>{session.user.name || "Shop admin"}</strong><small>{session.user.email}</small><button type="button" onClick={() => { setProfileOpen(false); setPasswordDialogOpen(true); }}>Change password</button><button type="button" onClick={() => { setProfileOpen(false); setSecurityDialog("2fa"); }}>Two-factor authentication</button>{(session.activeRole === "owner" || session.activeRole === "admin") && <button type="button" onClick={() => { setProfileOpen(false); setSecurityDialog("users"); }}>Manage users</button>}<button type="button" onClick={logout}>Log out</button></div>}
           </div>
         </header>
         <div className="page-content">
@@ -1066,6 +1076,223 @@ function App() {
         />
       )}
       {passwordDialogOpen && <ChangePasswordDialog request={fetchJson} onClose={() => setPasswordDialogOpen(false)} />}
+      {securityDialog === "2fa" && <TwoFactorDialog enabled={Boolean(session.user.twoFactorEnabled)} onClose={() => setSecurityDialog(null)} onChanged={() => { void fetchJson<Session>("/auth/session").then(setSession); }} />}
+      {securityDialog === "users" && <UsersDialog actorRole={session.activeRole} onClose={() => setSecurityDialog(null)} />}
+    </div>
+  );
+}
+
+function ForcedPasswordChange({ onDone }: { onDone: (token: string) => void }) {
+  const [currentPassword, setCurrentPassword] = React.useState("");
+  const [newPassword, setNewPassword] = React.useState("");
+  const [confirmPassword, setConfirmPassword] = React.useState("");
+  const [error, setError] = React.useState("");
+  const [saving, setSaving] = React.useState(false);
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setError("");
+    if (newPassword.length < 8) {
+      setError("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError("New password and confirmation do not match.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await fetchJson<{ token: string }>("/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      localStorage.setItem("repairos_token", result.token);
+      onDone(result.token);
+    } catch (changeError) {
+      setError(changeError instanceof Error ? changeError.message : "Unable to change password.");
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="auth-shell">
+      <form className="auth-card" onSubmit={submit}>
+        <p className="auth-welcome">Set your new password</p>
+        <p className="auth-caption">Your administrator gave you a temporary password. Choose your own to continue.</p>
+        {error && <div className="error-banner">{error}</div>}
+        <label>
+          Temporary password
+          <input required type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
+        </label>
+        <label>
+          New password (8+ characters)
+          <input required minLength={8} type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
+        </label>
+        <label>
+          Confirm new password
+          <input required minLength={8} type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+        </label>
+        <button className="orange-button auth-submit" disabled={saving}>{saving ? "Saving..." : "Save new password"}</button>
+        <button type="button" className="text-button" onClick={() => { localStorage.removeItem("repairos_token"); window.location.reload(); }}>Log out</button>
+      </form>
+    </div>
+  );
+}
+
+function TwoFactorDialog({ enabled, onClose, onChanged }: { enabled: boolean; onClose: () => void; onChanged: () => void }) {
+  const [setup, setSetup] = React.useState<{ secret: string; otpauthUri: string } | null>(null);
+  const [code, setCode] = React.useState("");
+  const [password, setPassword] = React.useState("");
+  const [error, setError] = React.useState("");
+  const [message, setMessage] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await action();
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Something went wrong");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const start = () => run(async () => {
+    setSetup(await fetchJson<{ secret: string; otpauthUri: string }>("/auth/2fa/setup", { method: "POST" }));
+  });
+  const enable = () => run(async () => {
+    await fetchJson("/auth/2fa/enable", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+    setSetup(null);
+    setCode("");
+    setMessage("Two-factor authentication is on. You will be asked for a code at each sign-in.");
+    onChanged();
+  });
+  const disable = () => run(async () => {
+    await fetchJson("/auth/2fa/disable", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+    setPassword("");
+    setMessage("Two-factor authentication is off.");
+    onChanged();
+  });
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <section className="modal" onClick={(event) => event.stopPropagation()}>
+        <div className="modal-heading">
+          <div><p className="eyebrow">Account security</p><h2>Two-factor authentication</h2></div>
+          <button type="button" className="close-button" onClick={onClose} aria-label="Close">×</button>
+        </div>
+        {error && <div className="error-banner">{error}</div>}
+        {message && <div className="vin-success">{message}</div>}
+        {!enabled && !setup && (
+          <>
+            <p>Use a free authenticator app such as Google Authenticator, Aegis or FreeOTP. Each sign-in will then ask for a 6-digit code.</p>
+            <button type="button" className="orange-button" onClick={() => void start()} disabled={busy}>Set up authenticator</button>
+          </>
+        )}
+        {!enabled && setup && (
+          <>
+            <p>In your app choose "Enter a setup key" and type this key:</p>
+            <code className="totp-secret">{setup.secret}</code>
+            <a href={setup.otpauthUri}>Open in authenticator app</a>
+            <label>
+              6-digit code from the app
+              <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(event) => setCode(event.target.value)} />
+            </label>
+            <button type="button" className="orange-button" onClick={() => void enable()} disabled={busy || code.length !== 6}>Turn on</button>
+          </>
+        )}
+        {enabled && (
+          <>
+            <p>Two-factor authentication is on.</p>
+            <label>
+              Your password to turn it off
+              <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+            </label>
+            <button type="button" className="danger-button" onClick={() => void disable()} disabled={busy || !password}>Turn off</button>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+type ManagedUser = { id: string; name: string; email: string; role: string; twoFactorEnabled: boolean; mustChangePassword: boolean };
+
+function UsersDialog({ actorRole, onClose }: { actorRole: string | null; onClose: () => void }) {
+  const [users, setUsers] = React.useState<ManagedUser[]>([]);
+  const [form, setForm] = React.useState({ name: "", email: "", role: "technician" });
+  const [issued, setIssued] = React.useState<{ email: string; password: string } | null>(null);
+  const [error, setError] = React.useState("");
+  const load = React.useCallback(() => fetchJson<ManagedUser[]>("/admin/users").then(setUsers), []);
+  React.useEffect(() => {
+    load().catch((loadError) => setError(loadError instanceof Error ? loadError.message : "Unable to load users"));
+  }, [load]);
+  async function create(event: React.FormEvent) {
+    event.preventDefault();
+    setError("");
+    setIssued(null);
+    try {
+      const result = await fetchJson<{ user: ManagedUser; temporaryPassword: string }>("/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      setIssued({ email: result.user.email, password: result.temporaryPassword });
+      setForm({ name: "", email: "", role: "technician" });
+      await load();
+    } catch (createError) {
+      setError(createError instanceof Error ? createError.message : "Unable to create account");
+    }
+  }
+  async function reset(user: ManagedUser) {
+    if (!window.confirm(`Reset the password for ${user.email}? They will be signed out everywhere.`)) return;
+    setError("");
+    setIssued(null);
+    try {
+      const result = await fetchJson<{ temporaryPassword: string }>(`/admin/users/${user.id}/reset-password`, { method: "POST" });
+      setIssued({ email: user.email, password: result.temporaryPassword });
+      await load();
+    } catch (resetError) {
+      setError(resetError instanceof Error ? resetError.message : "Unable to reset password");
+    }
+  }
+  const roleOptions = actorRole === "owner" ? ["owner", "admin", "manager", "technician", "parts_clerk", "viewer"] : ["admin", "manager", "technician", "parts_clerk", "viewer"];
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <section className="modal finance-modal" onClick={(event) => event.stopPropagation()}>
+        <div className="modal-heading">
+          <div><p className="eyebrow">Team access</p><h2>Users</h2></div>
+          <button type="button" className="close-button" onClick={onClose} aria-label="Close">×</button>
+        </div>
+        {error && <div className="error-banner">{error}</div>}
+        {issued && (
+          <div className="vin-success">
+            Temporary password for {issued.email}: <strong>{issued.password}</strong>. Share it privately. It is shown only once.
+          </div>
+        )}
+        <form className="modal-section" onSubmit={create}>
+          <label>Name<input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
+          <label>Email<input required type="email" autoCapitalize="none" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
+          <label>
+            Role
+            <select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}>
+              {roleOptions.map((role) => <option key={role} value={role}>{role.replace("_", " ")}</option>)}
+            </select>
+          </label>
+          <button className="orange-button submit-button">Create account</button>
+        </form>
+        <div className="expense-list">
+          {users.map((user) => (
+            <div key={user.id}>
+              <span>
+                <strong>{user.name}</strong>
+                <small>{user.email} · {user.role.replace("_", " ")}{user.mustChangePassword ? " · must set password" : ""}{user.twoFactorEnabled ? " · 2FA on" : ""}</small>
+              </span>
+              <button type="button" className="secondary-button" onClick={() => void reset(user)}>Reset password</button>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }
@@ -1105,11 +1332,12 @@ function ChangePasswordDialog({
     }
     setSaving(true);
     try {
-      await request("/auth/change-password", {
+      const changed = (await request("/auth/change-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ currentPassword, newPassword }),
-      });
+      })) as { token?: string } | undefined;
+      if (changed?.token) localStorage.setItem("repairos_token", changed.token);
       setSaved(true);
       setCurrentPassword("");
       setNewPassword("");
