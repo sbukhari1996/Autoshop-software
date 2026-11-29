@@ -179,7 +179,14 @@ export function createFinanceRouter(prisma: PrismaClient) {
     const csv = rows.map((row) => row.map((cell) => (/[",\n]/.test(String(cell)) ? `"${String(cell).replaceAll('"', '""')}"` : String(cell))).join(',')).join('\n');
     res.type('text/csv').attachment(`tax-packet-${year}-Q${quarter}.csv`).send(csv);
   }));
-  router.delete('/employees/:id', asyncHandler(async (req, res) => { await prisma.employee.delete({ where: { id: requiredText(req.params.id, 'id') } }); res.status(204).send(); }));
+  router.delete('/employees/:id', asyncHandler(async (req, res) => {
+    const id = requiredText(req.params.id, 'id');
+    const found = await prisma.employee.findUnique({ where: { id }, select: { _count: { select: { payments: true, payRuns: true } } } });
+    if (!found) throw new ApiError(404, 'Employee not found');
+    if (found._count.payments || found._count.payRuns) throw new ApiError(409, 'This employee has pay history. Set them inactive instead, so pay and tax records are kept.');
+    await prisma.employee.delete({ where: { id } });
+    res.status(204).send();
+  }));
   router.get('/payroll', asyncHandler(async (_req, res) => {
     const asOf = new Date();
     const employees = await prisma.employee.findMany({ orderBy: { name: 'asc' }, include: { payments: { orderBy: { paymentDate: 'desc' } } } });
