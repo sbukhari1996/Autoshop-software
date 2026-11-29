@@ -990,6 +990,7 @@ function App() {
               claims={claims}
               jobs={jobs}
               onNavigate={navigate}
+              onOpenClaim={(id) => openRecord("Claims", { kind: "claim", id, nonce: Date.now() })}
               onCreated={() => void loadData()}
               todos={todos}
               request={fetchJson}
@@ -1153,6 +1154,7 @@ function Dashboard({
   claims,
   jobs,
   onNavigate,
+  onOpenClaim,
   onCreated,
   todos,
   request,
@@ -1163,6 +1165,7 @@ function Dashboard({
   claims: Claim[];
   jobs: Job[];
   onNavigate: (view: View) => void;
+  onOpenClaim: (id: string) => void;
   onCreated: () => void;
   todos: CompanyTodo[];
   request: typeof fetchJson;
@@ -1246,7 +1249,7 @@ function Dashboard({
       <section className="surface">
         <StickyNotes request={request} />
       </section>
-      <ClaimsWaitingFollowUp claims={claims} />
+      <ClaimsWaitingFollowUp claims={claims} onOpen={onOpenClaim} />
       <section className="dashboard-grid">
         <div className="surface wide">
           <div className="surface-heading">
@@ -1508,7 +1511,7 @@ function ClaimFollowUpModal({ claim, onClose }: { claim: Claim; onClose: () => v
   );
 }
 
-function ClaimsWaitingFollowUp({ claims }: { claims: Claim[] }) {
+function ClaimsWaitingFollowUp({ claims, onOpen }: { claims: Claim[]; onOpen: (id: string) => void }) {
   const waiting = claims.filter((claim) => claim.claimStatus === "follow_up");
   return (
     <section className="surface">
@@ -1523,7 +1526,7 @@ function ClaimsWaitingFollowUp({ claims }: { claims: Claim[] }) {
           {waiting.map((claim) => {
             const next = claim.followUps?.[0]?.nextFollowUpAt;
             return (
-              <div key={claim.id}>
+              <div key={claim.id} className="follow-up-dashboard-row" role="button" tabIndex={0} onClick={() => onOpen(claim.id)} onKeyDown={(event) => { if (event.key === "Enter") onOpen(claim.id); }}>
                 <span>
                   <strong>{claim.insuranceCompany || "Carrier pending"} · {claim.claimNumber || "Unnumbered"}</strong>
                   <small>{claim.customer.firstName} {claim.customer.lastName} · {next ? `next follow-up ${new Date(next).toLocaleDateString("en-US")}` : "no next follow-up set"}</small>
@@ -1688,6 +1691,55 @@ function formatDateTime(value: string | boolean | undefined) {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
 }
 
+function ClaimFollowUpPanel({ claimId }: { claimId: string }) {
+  const [items, setItems] = React.useState<ClaimFollowUp[]>([]);
+  const [notes, setNotes] = React.useState("");
+  const [nextDate, setNextDate] = React.useState("");
+  const [error, setError] = React.useState("");
+  const load = React.useCallback(() => fetchJson<ClaimFollowUp[]>(`/claims/${claimId}/follow-ups`).then(setItems), [claimId]);
+  React.useEffect(() => {
+    load().catch((loadError) => setError(loadError instanceof Error ? loadError.message : "Unable to load follow-ups"));
+  }, [load]);
+  async function add() {
+    setError("");
+    try {
+      await fetchJson(`/claims/${claimId}/follow-ups`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ notes, nextFollowUpAt: nextDate || null }) });
+      setNotes("");
+      setNextDate("");
+      await load();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Unable to save follow-up");
+    }
+  }
+  const shortDate = (value: string) => new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return (
+    <div className="claim-section claim-followup-panel">
+      <h3>Follow-ups</h3>
+      {error && <div className="error-banner">{error}</div>}
+      <div className="claim-grid">
+        <label>Next follow-up date
+          <input type="date" value={nextDate} onChange={(event) => setNextDate(event.target.value)} />
+        </label>
+        <label className="claim-notes">Follow-up notes
+          <textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Example: Adjuster will call back Wednesday" />
+        </label>
+      </div>
+      <div className="claim-form-actions">
+        <button type="button" className="orange-button" onClick={() => void add()} disabled={!notes.trim()}>Add follow-up</button>
+      </div>
+      <div className="follow-up-list">
+        {items.length ? items.map((item) => (
+          <div key={item.id} className="follow-up-entry">
+            <strong>Followed up {shortDate(item.followedUpAt)}</strong>
+            <p>{item.notes}</p>
+            <small>{item.nextFollowUpAt ? `Next follow-up ${shortDate(item.nextFollowUpAt)}` : "No next follow-up set"}</small>
+          </div>
+        )) : <p className="records-muted">No follow-ups logged yet.</p>}
+      </div>
+    </div>
+  );
+}
+
 function ClaimWorkspace({
   claim,
   customers,
@@ -1825,6 +1877,7 @@ function ClaimWorkspace({
               </div>
             )}
                         <div className="claim-section"><h3>Claim status</h3><div className="claim-grid"><label>Status<select value={String(form.status)} onChange={(event) => update("status", event.target.value)}>{["new", "submitted", "inspection_scheduled", "follow_up", "waiting_on_estimate", "in_review", "approved", "denied", "closed"].map((status) => <option key={status} value={status}>{humanize(status)}</option>)}</select></label><Field label="Date submitted" type="date" value={form.dateSubmitted} onChange={(value) => update("dateSubmitted", value)} /><label className="claim-notes">Notes<textarea value={String(form.notes || "")} onChange={(event) => update("notes", event.target.value)} /></label></div></div>
+            {claim && <ClaimFollowUpPanel claimId={claim.id} />}
             <div className="claim-form-actions"><button type="button" className="secondary-button" onClick={() => setPrintMode(true)}>Preview authorization</button><button className="orange-button" disabled={busy}>{busy ? "Saving..." : claim ? "Save claim" : "Create claim"}</button></div>
           </form>
         ))}

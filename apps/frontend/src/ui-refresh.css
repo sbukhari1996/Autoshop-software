@@ -924,3 +924,8 @@ button.status-pill { border: 0; cursor: pointer; }
 .follow-up-list { display: grid; gap: 8px; max-height: 260px; overflow-y: auto; }
 .follow-up-entry { padding: 8px 10px; border-radius: 8px; background: rgba(0, 0, 0, .03); }
 .follow-up-entry p { margin: 4px 0; }
+
+/* Job operations modal: wide enough for the money cards without sideways scrolling. */
+.modal.job-modal { width: min(100%, 980px); }
+/* Dashboard follow-up rows open the claim. */
+.follow-up-dashboard-row { cursor: pointer; }
