@@ -4,7 +4,7 @@ import { ApiError, asyncHandler } from '../errors.js';
 import { hashPassword, requireAuth, signToken, verifyPassword, type AuthUser } from '../auth.js';
 import { requiredText } from '../validation.js';
 import { clearLoginFailures, isLoginBlocked, recordLoginFailure } from '../loginLimiter.js';
-import { newTotpSecret, totpUri, verifyTotp } from '../totp.js';
+import { matchTotp, newTotpSecret, totpUri } from '../totp.js';
 
 export function createAuthRouter(prisma: PrismaClient) {
   const router = Router();
@@ -41,10 +41,13 @@ export function createAuthRouter(prisma: PrismaClient) {
     }
     if (user.totpEnabled) {
       if (!totpCode) throw new ApiError(401, 'Enter the 6-digit code from your authenticator app');
-      if (!user.totpSecret || !verifyTotp(user.totpSecret, totpCode)) {
+      // A code is accepted once: its time step must be newer than the last one used.
+      const step = user.totpSecret ? matchTotp(user.totpSecret, totpCode) : null;
+      if (step === null || step <= (user.totpLastStep ?? -1)) {
         recordLoginFailure(email, ip);
         throw new ApiError(401, 'Invalid authenticator code');
       }
+      await prisma.user.update({ where: { id: user.id }, data: { totpLastStep: step } });
     }
 
     clearLoginFailures(email, ip);
@@ -100,7 +103,7 @@ export function createAuthRouter(prisma: PrismaClient) {
     const user = await prisma.user.findUnique({ where: { id: authUser.sub } });
     if (!user) throw new ApiError(401, 'Authentication required');
     if (!user.totpSecret) throw new ApiError(400, 'Start two-factor setup first');
-    if (!verifyTotp(user.totpSecret, code)) throw new ApiError(400, 'Code does not match. Enter the code currently shown in your app.');
+    if (matchTotp(user.totpSecret, code) === null) throw new ApiError(400, 'Code does not match. Enter the code currently shown in your app.');
     await prisma.user.update({ where: { id: user.id }, data: { totpEnabled: true } });
     res.json({ message: 'Two-factor authentication is on' });
   }));

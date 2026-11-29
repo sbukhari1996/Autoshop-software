@@ -21,6 +21,7 @@ model User {
   mustChangePassword Boolean                   @default(false)
   totpSecret         String?
   totpEnabled        Boolean                  @default(false)
+  totpLastStep       Int?
 
   @@map("users")
 }
@@ -323,7 +324,7 @@ model Job {
   customerId     String
   vehicleId      String?
   claimId        String?
-  jobNumber      String    @unique
+  jobNumber      String
   status         String    @default("new")
   arrivalDate    DateTime?
   inspectionDate DateTime?
@@ -359,6 +360,7 @@ model Job {
   // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
   organizationId String?
   @@index([organizationId])
+  @@unique([organizationId, jobNumber])
 
   @@map("jobs")
 }
@@ -757,7 +759,7 @@ model BankAccount {
 
 model Invoice {
   id            String    @id @default(cuid())
-  invoiceNumber String    @unique
+  invoiceNumber String
   customerId    String?
   jobId         String?
   claimId       String?
@@ -807,6 +809,7 @@ model Invoice {
   @@index([customerId])
   @@index([jobId])
   @@index([claimId])
+  @@unique([organizationId, invoiceNumber])
   @@map("invoices")
 }
 

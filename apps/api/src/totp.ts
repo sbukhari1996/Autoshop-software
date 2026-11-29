@@ -54,13 +54,15 @@ export function totpUri(secret: string, email: string): string {
 }
 
 // Accepts the current code and one step either side to allow for clock drift.
-export function verifyTotp(secret: string, code: string, now = Date.now()): boolean {
-  if (!/^\d{6}$/.test(code)) return false;
+// Returns the matched time step, so the caller can reject a code that was already used.
+export function matchTotp(secret: string, code: string, now = Date.now()): number | null {
+  if (!/^\d{6}$/.test(code)) return null;
   const counter = Math.floor(now / 30000);
-  return [-1, 0, 1].some((step) => {
+  for (const step of [-1, 0, 1]) {
     const expected = Buffer.from(codeAt(secret, counter + step));
-    return expected.length === code.length && timingSafeEqual(expected, Buffer.from(code));
-  });
+    if (expected.length === code.length && timingSafeEqual(expected, Buffer.from(code))) return counter + step;
+  }
+  return null;
 }
 
 // Exposed only for the self-check in the test script.
