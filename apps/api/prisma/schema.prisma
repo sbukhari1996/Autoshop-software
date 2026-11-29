@@ -91,6 +91,10 @@ model Customer {
   invoices    Invoice[]
   documents   CustomerDocument[]
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@map("customers")
 }
 
@@ -115,6 +119,10 @@ model Vehicle {
   jobs     Job[]
   financeEntries FinanceEntry[]
   claims   Claim[]
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@map("vehicles")
 }
@@ -194,6 +202,10 @@ model Claim {
   financeEntries FinanceEntry[]
   followUps      ClaimFollowUp[]
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@map("claims")
 }
 
@@ -205,6 +217,10 @@ model ClaimFollowUp {
   nextFollowUpAt DateTime?
 
   claim Claim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@index([claimId])
   @@map("claim_follow_ups")
@@ -265,6 +281,10 @@ model Estimate {
   job       Job?               @relation(fields: [jobId], references: [id])
   lineItems EstimateLineItem[]
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@map("estimates")
 }
 
@@ -289,6 +309,10 @@ model EstimateLineItem {
   estimate   Estimate           @relation(fields: [estimateId], references: [id])
   parentLine EstimateLineItem?  @relation("EstimateLineHierarchy", fields: [parentLineId], references: [id], onDelete: Cascade)
   subLines   EstimateLineItem[] @relation("EstimateLineHierarchy")
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@index([estimateId, sortOrder])
   @@map("estimate_line_items")
@@ -332,6 +356,10 @@ model Job {
   authorizations RepairAuthorization[]
   invoices       Invoice[]
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@map("jobs")
 }
 
@@ -340,6 +368,10 @@ model HistoricalImportRecord {
   entityType String
   recordId   String
   importedAt DateTime @default(now())
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@unique([entityType, recordId])
   @@index([entityType])
@@ -365,6 +397,10 @@ model Inspection {
   customer Customer? @relation(fields: [customerId], references: [id])
   claim    Claim?    @relation(fields: [claimId], references: [id])
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@index([jobId])
   @@index([customerId])
   @@index([claimId])
@@ -385,6 +421,10 @@ model JobExpense {
   updatedAt   DateTime  @updatedAt
   job         Job       @relation(fields: [jobId], references: [id])
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@map("job_expenses")
 }
 
@@ -397,6 +437,10 @@ model JobPayment {
   note      String?
   createdAt DateTime  @default(now())
   job       Job       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@index([jobId])
   @@map("job_payments")
@@ -422,6 +466,10 @@ model JobPart {
   updatedAt   DateTime  @updatedAt
   job         Job       @relation(fields: [jobId], references: [id], onDelete: Cascade)
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@index([jobId])
   @@index([expectedDate])
   @@map("job_parts")
@@ -436,6 +484,10 @@ model JobStatusHistory {
   createdAt  DateTime @default(now())
 
   job Job @relation(fields: [jobId], references: [id])
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@index([jobId])
   @@map("job_status_history")
@@ -465,6 +517,10 @@ model FinanceEntry {
   vehicle   Vehicle?               @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
   documents FinanceEntryDocument[]
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@index([entryDate])
   @@index([type])
   @@index([jobId])
@@ -487,6 +543,10 @@ model BankStatement {
   warnings       String[]
   createdAt      DateTime @default(now())
   transactions   BankTransaction[]
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@unique([accountKey, fileHash])
   @@index([periodStart, periodEnd])
@@ -511,6 +571,10 @@ model BankTransaction {
   createdAt       DateTime @default(now())
   statements      BankStatement[]
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@unique([accountKey, sourceReference])
   @@index([entryDate])
   @@map("bank_transactions")
@@ -524,6 +588,10 @@ model FinanceEntryDocument {
   createdAt DateTime @default(now())
 
   entry FinanceEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@index([entryId])
   @@map("finance_entry_documents")
@@ -554,6 +622,10 @@ model Employee {
   payments   PayrollPayment[]
   payRuns    PayRun[]
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@map("employees")
 }
 
@@ -577,6 +649,10 @@ model PayRun {
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@index([employeeId, payDate])
   @@map("pay_runs")
 }
@@ -589,6 +665,10 @@ model TaxSetting {
   value     Float
   notes     String?
   updatedAt DateTime @updatedAt
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@unique([year, key])
   @@map("tax_settings")
@@ -606,6 +686,10 @@ model PayrollPayment {
   updatedAt       DateTime @updatedAt
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@index([employeeId])
   @@map("payroll_payments")
@@ -627,6 +711,10 @@ model RentalTenant {
   updatedAt     DateTime        @updatedAt
   payments      RentalPayment[]
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@index([active, startDate])
   @@map("rental_tenants")
 }
@@ -645,6 +733,10 @@ model RentalPayment {
 
   tenant RentalTenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@index([tenantId, paymentDate])
   @@map("rental_payments")
 }
@@ -655,6 +747,10 @@ model BankAccount {
   startingBalance Float    @default(0)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@map("bank_accounts")
 }
@@ -704,6 +800,10 @@ model Invoice {
   payments  Payment[]
   documents InvoiceDocument[]
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@index([customerId])
   @@index([jobId])
   @@index([claimId])
@@ -721,6 +821,10 @@ model InvoiceLineItem {
 
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@index([invoiceId])
   @@map("invoice_line_items")
 }
@@ -736,6 +840,10 @@ model Payment {
   updatedAt DateTime @updatedAt
 
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@index([invoiceId])
   @@map("payments")
@@ -755,6 +863,10 @@ model RecurringExpense {
   updatedAt DateTime  @updatedAt
   payments  RecurringExpensePayment[]
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@index([active, startDate])
   @@map("recurring_expenses")
 }
@@ -769,6 +881,10 @@ model RecurringExpensePayment {
   updatedAt          DateTime @updatedAt
 
   recurringExpense RecurringExpense @relation(fields: [recurringExpenseId], references: [id], onDelete: Cascade)
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@unique([recurringExpenseId, period])
   @@index([period])
@@ -796,6 +912,10 @@ model RepairAuthorization {
   job   Job?   @relation(fields: [jobId], references: [id], onDelete: Restrict)
   claim Claim? @relation(fields: [claimId], references: [id], onDelete: Restrict)
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@index([jobId])
   @@index([claimId])
   @@map("repair_authorizations")
@@ -812,6 +932,10 @@ model ClaimDocument {
 
   claim Claim @relation(fields: [claimId], references: [id])
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@map("claim_documents")
 }
 
@@ -825,6 +949,10 @@ model CustomerDocument {
   createdAt    DateTime @default(now())
 
   customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@index([customerId])
   @@map("customer_documents")
@@ -841,6 +969,10 @@ model JobDocument {
 
   job Job @relation(fields: [jobId], references: [id])
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@map("job_documents")
 }
 
@@ -854,6 +986,10 @@ model InvoiceDocument {
   createdAt    DateTime @default(now())
 
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@index([invoiceId])
   @@map("invoice_documents")
@@ -874,6 +1010,10 @@ model Mv104Form {
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@index([claimId])
   @@map("mv104_forms")
 }
@@ -888,6 +1028,10 @@ model SavedReceipt {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
+
   @@index([kind])
   @@map("saved_receipts")
 }
@@ -898,6 +1042,10 @@ model DashboardNote {
   color     String   @default("yellow")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@map("dashboard_notes")
 }
@@ -918,6 +1066,10 @@ model RentalCar {
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
   agreements   RentalAgreement[]
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@map("rental_cars")
 }
@@ -966,6 +1118,10 @@ model RentalAgreement {
   updatedAt           DateTime  @updatedAt
 
   rentalCar RentalCar @relation(fields: [rentalCarId], references: [id])
+
+  // Shop that owns this row. Set by the tenant guard; NOT NULL is enforced in the database.
+  organizationId String?
+  @@index([organizationId])
 
   @@index([claimId])
   @@index([rentalCarId])

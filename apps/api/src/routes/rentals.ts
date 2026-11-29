@@ -265,7 +265,7 @@ export function createRentalsRouter(prisma: PrismaClient) {
           balanceDue: agreement.total,
           notes: note,
           lineItems: {
-            create: [{ description: `Rental ${agreement.rentalCar.name} (${agreement.days} day${agreement.days === 1 ? '' : 's'})`, quantity: agreement.days, unitPrice: agreement.dailyRate }],
+            create: [{ organizationId: res.locals.membership.organizationId, description: `Rental ${agreement.rentalCar.name} (${agreement.days} day${agreement.days === 1 ? '' : 's'})`, quantity: agreement.days, unitPrice: agreement.dailyRate }],
           },
         },
       });

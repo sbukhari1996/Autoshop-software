@@ -2,6 +2,7 @@ import { createHmac, randomBytes, pbkdf2, timingSafeEqual } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { promisify } from 'node:util';
 import { ApiError } from './errors.js';
+import { runForOrganization } from './tenant.js';
 import type { PrismaClient } from '@prisma/client';
 
 const deriveKey = promisify(pbkdf2);
@@ -120,7 +121,7 @@ export function protectMutations(prisma: PrismaClient) {
           return next(new ApiError(403, 'Your role cannot do this'));
         }
         res.locals.membership = membership;
-        return next();
+        return runForOrganization(membership.organizationId, () => next());
       }).catch(next);
     });
   };

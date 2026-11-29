@@ -10,6 +10,7 @@ import { createOperationsRouter } from './routes/operations.js';
 import { createFinanceRouter } from './routes/finance.js';
 import { createAdminRouter } from './routes/admin.js';
 import { setAuthPrisma } from './auth.js';
+import { createTenantClient } from './tenant.js';
 import { createInvoicesRouter } from './routes/invoices.js';
 import { createTodosRouter } from './routes/todos.js';
 import { createSearchRouter } from './routes/search.js';
@@ -24,7 +25,7 @@ import { errorHandler } from './errors.js';
 import { ensureDefaultAdmin } from './seed.js';
 
 const app = express();
-const prisma = new PrismaClient();
+const prisma = createTenantClient(new PrismaClient());
 const port = Number(process.env.PORT || 4000);
 
 // Production traffic arrives through Caddy, so trust one proxy hop for the real client IP (login throttling).
