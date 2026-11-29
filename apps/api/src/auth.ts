@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { promisify } from 'node:util';
 import { ApiError } from './errors.js';
 import { runForOrganization } from './tenant.js';
+import { accessError } from './access.js';
 import type { PrismaClient } from '@prisma/client';
 
 const deriveKey = promisify(pbkdf2);
@@ -94,15 +95,6 @@ export function requireRole(...allowed: OrganizationRole[]) {
   };
 }
 
-// Role rules applied to every API request, so the server enforces them even if the screen hides a button.
-export function requiredRoles(method: string, path: string): OrganizationRole[] | null {
-  if (path.startsWith('/admin')) return ['owner', 'admin'];
-  if (/^\/finance\/(employees|payroll|bank|reconciliation|tax)/.test(path)) return ['owner', 'admin'];
-  if (path.startsWith('/finance')) return ['owner', 'admin', 'manager'];
-  if (method !== 'GET') return ['owner', 'admin', 'manager', 'technician', 'parts_clerk'];
-  return null;
-}
-
 export function protectMutations(prisma: PrismaClient) {
   return (req: Request, res: Response, next: NextFunction) => {
     // Every API route requires a signed token and an active membership, reads included.
@@ -112,14 +104,12 @@ export function protectMutations(prisma: PrismaClient) {
       if (error) return next(error);
       const authUser = res.locals.user as TokenPayload;
       void prisma.organizationMembership.findFirst({
-        where: { userId: authUser.sub, ...(authUser.organizationId ? { organizationId: authUser.organizationId } : {}) },
+        where: { userId: authUser.sub, active: true, ...(authUser.organizationId ? { organizationId: authUser.organizationId } : {}) },
         orderBy: { createdAt: 'asc' },
       }).then((membership) => {
         if (!membership) return next(new ApiError(403, 'An active organization membership is required'));
-        const allowed = requiredRoles(req.method, req.path);
-        if (allowed && !allowed.includes(membership.role as OrganizationRole)) {
-          return next(new ApiError(403, 'Your role cannot do this'));
-        }
+        const denied = accessError(req.method, req.path, membership.role, membership.permissions);
+        if (denied) return next(new ApiError(403, denied));
         res.locals.membership = membership;
         return runForOrganization(membership.organizationId, () => next());
       }).catch(next);

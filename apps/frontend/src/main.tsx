@@ -313,6 +313,26 @@ const navItems: Array<{ label: View; icon: string }> = [
   { label: "Bookkeeping", icon: "chart" },
   { label: "Reports", icon: "chart" },
 ];
+// Sidebar item -> access module. Keep the module keys in sync with apps/api/src/access.ts.
+const navModules: Partial<Record<View, string>> = { Dashboard: "dashboard", Customers: "customers", Vehicles: "customers", Claims: "claims", Jobs: "jobs", "Parts Arrivals": "parts", Estimates: "estimates", Documents: "documents", Invoices: "invoices", "Towing Receipts": "receipts", "Storage Receipts": "receipts", "Saved Receipts": "receipts", "Car Rental": "rentals", "MV-104": "mv104", Bookkeeping: "bookkeeping", Reports: "reports" };
+const accessModules: Array<{ key: string; label: string }> = [
+  { key: "dashboard", label: "Dashboard" },
+  { key: "customers", label: "Customers and vehicles" },
+  { key: "claims", label: "Claims" },
+  { key: "jobs", label: "Jobs" },
+  { key: "parts", label: "Parts Arrivals" },
+  { key: "estimates", label: "Estimates" },
+  { key: "documents", label: "Documents and repair authorizations" },
+  { key: "invoices", label: "Invoices" },
+  { key: "receipts", label: "Towing, Storage and Saved Receipts" },
+  { key: "rentals", label: "Car Rental" },
+  { key: "mv104", label: "MV-104" },
+  { key: "bookkeeping", label: "Bookkeeping (ledger)" },
+  { key: "payroll", label: "Payroll and employees" },
+  { key: "reports", label: "Reports" },
+  { key: "team", label: "Team access" },
+];
+const NO_ACCESS_MESSAGE = "You have no access to this section.";
 const icons: Record<string, string> = {
   grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   users:
@@ -373,6 +393,7 @@ type Session = {
   organizations: Array<{ id: string; name: string; slug: string; role: string }>;
   activeOrganization: { id: string; name: string; slug: string; role: string } | null;
   activeRole: string | null;
+  access?: Record<string, "none" | "read" | "write">;
 };
 
 function PublicLanding({ onGetStarted }: { onGetStarted: () => void }) {
@@ -805,7 +826,12 @@ function App() {
         .catch(() => undefined);
     }
   }, [view, token, sessionLoading, session?.activeOrganization?.id]);
+  const canSee = (target: View) => {
+    const module = navModules[target];
+    return !module || !session?.access || session.access[module] !== "none";
+  };
   const navigate = (nextView: View) => {
+    if (!canSee(nextView)) { window.alert(NO_ACCESS_MESSAGE); return; }
     setView(nextView);
     setSearch("");
   };
@@ -854,7 +880,7 @@ function App() {
         </div>
         <p className="nav-label">WORKSPACE</p>
         <nav>
-          {navItems.map((item) => (
+          {navItems.filter((item) => canSee(item.label)).map((item) => (
             <button
               className={view === item.label ? "nav-item active" : "nav-item"}
               key={item.label}
@@ -889,7 +915,7 @@ function App() {
             </div>
             <span className="more">...</span>
           </button>
-          {profileOpen && profileMenuAnchor === "sidebar" && <div className="profile-menu sidebar-profile-menu"><strong>{session.user.name || "Shop admin"}</strong><small>{session.user.email}</small><button type="button" onClick={() => { setProfileOpen(false); setPasswordDialogOpen(true); }}>Change password</button><button type="button" onClick={() => { setProfileOpen(false); setSecurityDialog("2fa"); }}>Two-factor authentication</button>{(session.activeRole === "owner" || session.activeRole === "admin") && <button type="button" onClick={() => { setProfileOpen(false); setSecurityDialog("users"); }}>Manage users</button>}<button type="button" onClick={logout}>Log out</button></div>}
+          {profileOpen && profileMenuAnchor === "sidebar" && <div className="profile-menu sidebar-profile-menu"><strong>{session.user.name || "Shop admin"}</strong><small>{session.user.email}</small><button type="button" onClick={() => { setProfileOpen(false); setPasswordDialogOpen(true); }}>Change password</button><button type="button" onClick={() => { setProfileOpen(false); setSecurityDialog("2fa"); }}>Two-factor authentication</button>{(session.access?.team ?? "none") !== "none" && <button type="button" onClick={() => { setProfileOpen(false); setSecurityDialog("users"); }}>Manage users</button>}<button type="button" onClick={logout}>Log out</button></div>}
         </div>
       </aside>
       {notificationsOpen && <div className="notification-panel" data-popover-root>
@@ -938,7 +964,7 @@ function App() {
               <i />
             </button>
             <button className="top-avatar profile-trigger" onClick={() => toggleProfileMenu("topbar")} aria-label="Open profile menu" aria-expanded={profileOpen && profileMenuAnchor === "topbar"}>SB</button>
-            {profileOpen && profileMenuAnchor === "topbar" && <div className="profile-menu top-profile-menu"><strong>{session.user.name || "Shop admin"}</strong><small>{session.user.email}</small><button type="button" onClick={() => { setProfileOpen(false); setPasswordDialogOpen(true); }}>Change password</button><button type="button" onClick={() => { setProfileOpen(false); setSecurityDialog("2fa"); }}>Two-factor authentication</button>{(session.activeRole === "owner" || session.activeRole === "admin") && <button type="button" onClick={() => { setProfileOpen(false); setSecurityDialog("users"); }}>Manage users</button>}<button type="button" onClick={logout}>Log out</button></div>}
+            {profileOpen && profileMenuAnchor === "topbar" && <div className="profile-menu top-profile-menu"><strong>{session.user.name || "Shop admin"}</strong><small>{session.user.email}</small><button type="button" onClick={() => { setProfileOpen(false); setPasswordDialogOpen(true); }}>Change password</button><button type="button" onClick={() => { setProfileOpen(false); setSecurityDialog("2fa"); }}>Two-factor authentication</button>{(session.access?.team ?? "none") !== "none" && <button type="button" onClick={() => { setProfileOpen(false); setSecurityDialog("users"); }}>Manage users</button>}<button type="button" onClick={logout}>Log out</button></div>}
           </div>
         </header>
         <div className="page-content">
@@ -1216,13 +1242,14 @@ function TwoFactorDialog({ enabled, onClose, onChanged }: { enabled: boolean; on
   );
 }
 
-type ManagedUser = { id: string; name: string; email: string; role: string; twoFactorEnabled: boolean; mustChangePassword: boolean };
+type ManagedUser = { id: string; name: string; email: string; role: string; active?: boolean; permissions?: Record<string, string> | null; access?: Record<string, string>; twoFactorEnabled: boolean; mustChangePassword: boolean };
 
 function UsersDialog({ actorRole, onClose }: { actorRole: string | null; onClose: () => void }) {
   const [users, setUsers] = React.useState<ManagedUser[]>([]);
   const [form, setForm] = React.useState({ name: "", email: "", role: "technician" });
   const [issued, setIssued] = React.useState<{ email: string; password: string } | null>(null);
   const [error, setError] = React.useState("");
+  const [editingAccess, setEditingAccess] = React.useState<ManagedUser | null>(null);
   const load = React.useCallback(() => fetchJson<ManagedUser[]>("/admin/users").then(setUsers), []);
   React.useEffect(() => {
     load().catch((loadError) => setError(loadError instanceof Error ? loadError.message : "Unable to load users"));
@@ -1256,6 +1283,26 @@ function UsersDialog({ actorRole, onClose }: { actorRole: string | null; onClose
       setError(resetError instanceof Error ? resetError.message : "Unable to reset password");
     }
   }
+  async function setActive(user: ManagedUser, active: boolean) {
+    if (!active && !window.confirm(`Deactivate ${user.email}? They cannot sign in or use the shop until you turn them back on.`)) return;
+    setError("");
+    try {
+      await fetchJson(`/admin/users/${user.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active }) });
+      await load();
+    } catch (changeError) {
+      setError(changeError instanceof Error ? changeError.message : "Unable to change this account");
+    }
+  }
+  async function remove(user: ManagedUser) {
+    if (!window.confirm(`Remove ${user.email} from this shop? Their login stays, but they lose access here.`)) return;
+    setError("");
+    try {
+      await fetchJson(`/admin/users/${user.id}`, { method: "DELETE" });
+      await load();
+    } catch (removeError) {
+      setError(removeError instanceof Error ? removeError.message : "Unable to remove this account");
+    }
+  }
   const roleOptions = actorRole === "owner" ? ["owner", "admin", "manager", "technician", "parts_clerk", "viewer"] : ["admin", "manager", "technician", "parts_clerk", "viewer"];
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -1286,12 +1333,64 @@ function UsersDialog({ actorRole, onClose }: { actorRole: string | null; onClose
             <div key={user.id}>
               <span>
                 <strong>{user.name}</strong>
-                <small>{user.email} · {user.role.replace("_", " ")}{user.mustChangePassword ? " · must set password" : ""}{user.twoFactorEnabled ? " · 2FA on" : ""}</small>
+                <small>{user.email} · {user.role.replace("_", " ")}{user.active === false ? " · deactivated" : ""}{user.mustChangePassword ? " · must set password" : ""}{user.twoFactorEnabled ? " · 2FA on" : ""}</small>
               </span>
-              <button type="button" className="secondary-button" onClick={() => void reset(user)}>Reset password</button>
+              <span style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                {user.role !== "owner" && <button type="button" className="secondary-button" onClick={() => setEditingAccess(user)}>Access</button>}
+                <button type="button" className="secondary-button" onClick={() => void reset(user)}>Reset password</button>
+                {user.role !== "owner" && <button type="button" className="secondary-button" onClick={() => void setActive(user, user.active === false)}>{user.active === false ? "Reactivate" : "Deactivate"}</button>}
+                {user.role !== "owner" && <button type="button" className="secondary-button" onClick={() => void remove(user)}>Remove</button>}
+              </span>
             </div>
           ))}
         </div>
+      </section>
+      {editingAccess && <AccessDialog user={editingAccess} onClose={() => setEditingAccess(null)} onSaved={() => void load()} />}
+    </div>
+  );
+}
+
+function AccessDialog({ user, onClose, onSaved }: { user: ManagedUser; onClose: () => void; onSaved: () => void }) {
+  const [levels, setLevels] = React.useState<Record<string, string>>({ ...(user.permissions || {}) });
+  const [error, setError] = React.useState("");
+  async function save() {
+    setError("");
+    const chosen = Object.fromEntries(Object.entries(levels).filter(([, level]) => level));
+    try {
+      await fetchJson(`/admin/users/${user.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permissions: Object.keys(chosen).length ? chosen : null }) });
+      onSaved();
+      onClose();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Unable to save access");
+    }
+  }
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <section className="modal finance-modal" onClick={(event) => event.stopPropagation()}>
+        <div className="modal-heading">
+          <div><p className="eyebrow">Section access</p><h2>{user.name}</h2><small>{user.email} · {user.role.replace("_", " ")}</small></div>
+          <button type="button" className="close-button" onClick={onClose} aria-label="Close">×</button>
+        </div>
+        {error && <div className="error-banner">{error}</div>}
+        {user.role === "owner" ? (
+          <p className="muted">An owner always has full access to every section.</p>
+        ) : (
+          <div className="modal-section">
+            <p className="muted">Choose None, Read or Write for each section. Role default keeps the level that goes with this role.</p>
+            {accessModules.map((module) => (
+              <label key={module.key}>
+                {module.label}
+                <select value={levels[module.key] || ""} onChange={(event) => setLevels({ ...levels, [module.key]: event.target.value })}>
+                  <option value="">Role default ({user.access?.[module.key] ?? "none"})</option>
+                  <option value="none">None</option>
+                  <option value="read">Read</option>
+                  <option value="write">Write</option>
+                </select>
+              </label>
+            ))}
+            <button type="button" className="orange-button submit-button" onClick={() => void save()}>Save access</button>
+          </div>
+        )}
       </section>
     </div>
   );

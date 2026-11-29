@@ -59,6 +59,8 @@ model OrganizationMembership {
   organizationId String
   userId         String
   role           String   @default("viewer")
+  active         Boolean  @default(true)
+  permissions    Json?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
