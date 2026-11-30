@@ -41,6 +41,7 @@ export function createAdminRouter(prisma: PrismaClient) {
       active,
       permissions,
       access: accessMap(role, permissions),
+      roleAccess: accessMap(role, null),
       twoFactorEnabled: user.totpEnabled,
       mustChangePassword: user.mustChangePassword,
     })));

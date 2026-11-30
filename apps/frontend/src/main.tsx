@@ -1,4 +1,5 @@
 import React from "react";
+import { useEscapeKey } from "./useEscapeKey";
 import ReactDOM from "react-dom/client";
 import "./styles.css";
 import "./ui-refresh.css";
@@ -972,7 +973,7 @@ function App() {
             <div>
               <p className="eyebrow">
                 {view === "Dashboard"
-                  ? "Thursday, September 17, 2026"
+                  ? new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })
                   : "Operations workspace"}
               </p>
               <h1>
@@ -1242,9 +1243,10 @@ function TwoFactorDialog({ enabled, onClose, onChanged }: { enabled: boolean; on
   );
 }
 
-type ManagedUser = { id: string; name: string; email: string; role: string; active?: boolean; permissions?: Record<string, string> | null; access?: Record<string, string>; twoFactorEnabled: boolean; mustChangePassword: boolean };
+type ManagedUser = { id: string; name: string; email: string; role: string; active?: boolean; permissions?: Record<string, string> | null; access?: Record<string, string>; roleAccess?: Record<string, string>; twoFactorEnabled: boolean; mustChangePassword: boolean };
 
 function UsersDialog({ actorRole, onClose }: { actorRole: string | null; onClose: () => void }) {
+  useEscapeKey(onClose);
   const [users, setUsers] = React.useState<ManagedUser[]>([]);
   const [form, setForm] = React.useState({ name: "", email: "", role: "technician" });
   const [issued, setIssued] = React.useState<{ email: string; password: string } | null>(null);
@@ -1351,6 +1353,7 @@ function UsersDialog({ actorRole, onClose }: { actorRole: string | null; onClose
 }
 
 function AccessDialog({ user, onClose, onSaved }: { user: ManagedUser; onClose: () => void; onSaved: () => void }) {
+  useEscapeKey(onClose);
   const [levels, setLevels] = React.useState<Record<string, string>>({ ...(user.permissions || {}) });
   const [error, setError] = React.useState("");
   async function save() {
@@ -1381,7 +1384,7 @@ function AccessDialog({ user, onClose, onSaved }: { user: ManagedUser; onClose: 
               <label key={module.key}>
                 {module.label}
                 <select value={levels[module.key] || ""} onChange={(event) => setLevels({ ...levels, [module.key]: event.target.value })}>
-                  <option value="">Role default ({user.access?.[module.key] ?? "none"})</option>
+                  <option value="">Role default ({user.roleAccess?.[module.key] ?? "none"})</option>
                   <option value="none">None</option>
                   <option value="read">Read</option>
                   <option value="write">Write</option>
@@ -2082,6 +2085,7 @@ function ClaimWorkspace({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
+  useEscapeKey(onClose);
   const [form, setForm] = React.useState<ClaimForm>(() => claimFormFromClaim(claim, claim?.customer, claim?.vehicle));
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -2177,7 +2181,7 @@ function ClaimWorkspace({
       <section className={`modal claim-workspace ${printMode ? "authorization-mode" : ""}`} onClick={(event) => event.stopPropagation()}>
         <div className={`modal-heading claim-heading ${printMode ? "authorization-heading" : ""}`}>
           {!printMode && <div><p className="eyebrow">{claim ? "Edit claim" : "New intake"}</p><h2>{claim?.claimNumber || "Claim workspace"}</h2><p className="subheading">Customer, vehicle, insurer, and authorization record</p></div>}
-          <div className="claim-heading-actions">{claim && <button type="button" className="danger-button" onClick={async () => { if (!window.confirm("Delete this claim? This cannot be undone.")) return; setBusy(true); setError(""); try { await fetchJson(`/claims/${claim.id}`, { method: "DELETE" }); await onSaved(); } catch (deleteError) { setError(deleteError instanceof Error ? deleteError.message : "Unable to delete claim"); } finally { setBusy(false); } }}>Delete claim</button>}{claim && <button type="button" className="secondary-button" onClick={() => setMv104Open(true)}>MV-104 crash report</button>}<button type="button" className="secondary-button" onClick={() => setPrintMode(!printMode)}>{printMode ? "Back to intake" : "Authorization form"}</button><button className="close-button" onClick={onClose}><Icon name="close" /></button></div>
+          <div className="claim-heading-actions">{claim && <button type="button" className="danger-button" onClick={async () => { if (!window.confirm("Delete this claim? This cannot be undone.")) return; setBusy(true); setError(""); try { await fetchJson(`/claims/${claim.id}`, { method: "DELETE" }); await onSaved(); } catch (deleteError) { setError(deleteError instanceof Error ? deleteError.message : "Unable to delete claim"); } finally { setBusy(false); } }}>Delete claim</button>}{claim && <button type="button" className="secondary-button" onClick={() => setMv104Open(true)}>MV-104 crash report</button>}<button type="button" className="secondary-button" onClick={() => setPrintMode(!printMode)}>{printMode ? "Back to intake" : "Authorization form"}</button><button className="close-button" onClick={onClose} aria-label="Close"><Icon name="close" /></button></div>
         </div>
         {error && <div className="error-banner">{error}</div>}
         {!printMode && claim && <div className="claim-workspace-tabs" role="tablist" aria-label="Claim workspace sections"><button type="button" className={workspaceTab === "intake" ? "active" : ""} onClick={() => setWorkspaceTab("intake")}>Claim intake</button><button type="button" className={workspaceTab === "records" ? "active" : ""} onClick={() => setWorkspaceTab("records")}>Documents &amp; job records</button></div>}
@@ -2187,7 +2191,7 @@ function ClaimWorkspace({
         {!printMode && (workspaceTab === "records" && claim ? <ClaimRecordsPanel claim={claim} selectedJobId={String(form.jobId || "")} /> : (
           <form className="claim-form" onSubmit={save}>
             <div className="claim-section"><h3>Record links</h3><div className="claim-grid">
-              <label>Existing customer<select required value={customerId} onChange={(event) => selectCustomer(event.target.value)}><option value="">Select customer</option>{customers.map((customer) => <option value={customer.id} key={customer.id}>{customer.firstName} {customer.lastName}{customer.phone ? ` · ${customer.phone}` : ""}</option>)}</select></label>
+              <label>Existing customer <span aria-hidden="true">*</span><select required value={customerId} onChange={(event) => selectCustomer(event.target.value)}><option value="">Select customer</option>{customers.map((customer) => <option value={customer.id} key={customer.id}>{customer.firstName} {customer.lastName}{customer.phone ? ` · ${customer.phone}` : ""}</option>)}</select></label>
               <label>Vehicle belonging to customer<select value={String(form.vehicleId || "")} onChange={(event) => selectVehicle(event.target.value)} disabled={!customerId}><option value="">Manual vehicle details / none</option>{availableVehicles.map((vehicle) => <option value={vehicle.id} key={vehicle.id}>{[vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(" ") || "Vehicle pending"}{vehicle.vin ? ` · ${vehicle.vin}` : ""}</option>)}</select></label>
               <label>Linked RO / job<select value={String(form.jobId || "")} onChange={(event) => update("jobId", event.target.value)} disabled={!customerId}><option value="">No linked repair order</option>{availableJobs.map((job) => <option value={job.id} key={job.id}>{job.jobNumber} · {humanize(job.status)}</option>)}</select></label>
               <Field label="Claim #" value={form.claimNumber} onChange={(value) => update("claimNumber", value)} />
@@ -2594,6 +2598,7 @@ function JobOperations({
   onClose: () => void;
   onChanged: () => Promise<void>;
 }) {
+  useEscapeKey(onClose);
   const statuses = [
     "new",
     "inspection",
@@ -2834,7 +2839,7 @@ function JobOperations({
             <p className="eyebrow">{job.jobNumber}</p>
             <h2>Job operations</h2>
           </div>
-          <button className="close-button" onClick={onClose}>
+          <button className="close-button" onClick={onClose} aria-label="Close">
             <Icon name="close" />
           </button>
         </div>
@@ -2941,7 +2946,7 @@ function JobOperations({
               <option value="insurance">Insurance check</option>
             </select>
             <input required type="number" min="0.01" step="0.01" placeholder="Amount received" value={payForm.amount} onChange={(event) => setPayForm({ ...payForm, amount: event.target.value })} />
-            <input type="date" value={payForm.paidDate} onChange={(event) => setPayForm({ ...payForm, paidDate: event.target.value })} />
+            <input type="date" aria-label="Paid date" value={payForm.paidDate} onChange={(event) => setPayForm({ ...payForm, paidDate: event.target.value })} />
             <input placeholder="Note (check #, partial, cash)" value={payForm.note} onChange={(event) => setPayForm({ ...payForm, note: event.target.value })} />
             <button className="text-button">Record payment</button>
           </form>
