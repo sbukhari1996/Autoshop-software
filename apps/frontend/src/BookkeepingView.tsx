@@ -750,10 +750,10 @@ export function BookkeepingView({
         </div>
       </section>
       <div className="bookkeeping-tabs" role="tablist" aria-label="Bookkeeping views">
-        <button type="button" className={activeTab === "ledger" ? "active" : ""} onClick={() => setActiveTab("ledger")}>Ledger</button>
-        <button type="button" className={activeTab === "bank" ? "active" : ""} onClick={() => setActiveTab("bank")}>Bank reconciliation</button>
-        <button type="button" className={activeTab === "payroll" ? "active" : ""} onClick={() => setActiveTab("payroll")}>Employees &amp; payroll</button>
-        <button type="button" className={activeTab === "rentals" ? "active" : ""} onClick={() => setActiveTab("rentals")}>Shop rentals</button>
+        <button type="button" role="tab" aria-selected={activeTab === "ledger"} className={activeTab === "ledger" ? "active" : ""} onClick={() => setActiveTab("ledger")}>Ledger</button>
+        <button type="button" role="tab" aria-selected={activeTab === "bank"} className={activeTab === "bank" ? "active" : ""} onClick={() => setActiveTab("bank")}>Bank reconciliation</button>
+        <button type="button" role="tab" aria-selected={activeTab === "payroll"} className={activeTab === "payroll" ? "active" : ""} onClick={() => setActiveTab("payroll")}>Employees &amp; payroll</button>
+        <button type="button" role="tab" aria-selected={activeTab === "rentals"} className={activeTab === "rentals" ? "active" : ""} onClick={() => setActiveTab("rentals")}>Shop rentals</button>
       </div>
       {activeTab === "bank" ? <BankReconciliation
         request={request}
