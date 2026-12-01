@@ -5,7 +5,8 @@
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(self), geolocation=(), microphone=()"
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://raw.githubusercontent.com; connect-src 'self'; frame-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+		# Hashes allow only the inline scripts in the sandboxed towing and storage receipt templates.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-R0D9LL+Xa/8PwMcjen9y8Dk8PmTRXf5F90CvGeGQZxA=' 'sha256-avdEklqvb1ik42FVQHyccOnrDGLNAlLu9Ca0JSsB8lk=' 'sha256-THHzDrdnQx6muPlUiAP63ThnghPJokdJQi/pKoqR1S4=' 'sha256-H/nakXvAhJHgLoJCHRuK637xmgevJbneC5+sWhzsTsY='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://raw.githubusercontent.com; connect-src 'self'; frame-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
 	}
 
 	handle /api/* {
