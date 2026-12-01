@@ -1,3 +1,4 @@
+import { useEscapeKey } from "./useEscapeKey";
 import React from "react";
 import { LineItemPresetPicker } from "./LineItemPresetPicker";
 import type { CollisionPresetItem } from "./collisionLineItemPresets";
@@ -45,6 +46,7 @@ export function InvoiceView({ invoices, customers, jobs, claims, request, apiUrl
 }
 
 function InvoiceModal({ invoice, mode, customers, jobs, claims, request, apiUrl, onClose, onSaved, onPayment }: { invoice: Invoice | null; mode: "create" | "detail" | "payment"; customers: Customer[]; jobs: Job[]; claims: Claim[]; request: Request; apiUrl: string; onClose: () => void; onSaved: () => Promise<void>; onPayment: () => void }) {
+  useEscapeKey(onClose);
   const [editingExisting, setEditingExisting] = React.useState(false);
   const [customerId, setCustomerId] = React.useState(invoice?.customerId || invoice?.customer?.id || "");
   const [jobId, setJobId] = React.useState(invoice?.jobId || "");

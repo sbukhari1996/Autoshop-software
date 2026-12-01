@@ -934,3 +934,13 @@ button.status-pill { border: 0; cursor: pointer; }
 @media (max-width: 640px) {
   .modal > .submit-button.orange-button { background: var(--orange); color: #fff; }
 }
+
+/* UI review fixes */
+.orange-button { background: #b5501c; border-color: #b5501c; }
+.orange-button:hover { background: #a2461a; }
+.nav-label { color: #8fa6b8; }
+.finance-expense { color: #9c3f14 !important; }
+.auth-card label { color: #d5e0e8; }
+.read-only-notice { margin: 0; padding: 10px 12px; color: #ffe39a; background: #3a3218; border: 1px solid #6c5a2a; border-radius: 3px; font-size: .72rem; }
+.claim-readonly-fields { display: contents; }
+@media (max-width: 760px) { button, .nav-item, [role="tab"] { min-height: 44px; } .close-button { min-width: 44px; min-height: 44px; } }
