@@ -165,7 +165,9 @@ export function BankReconciliation({
   const [loading, setLoading] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
   const [activeAction, setActiveAction] = React.useState<string | null>(null);
-  const [downloading, setDownloading] = React.useState<"pdf" | "csv" | null>(null);
+  const [downloading, setDownloading] = React.useState<"pdf" | "csv" | "xlsx" | null>(null);
+  // NY sales tax quarters: 1 Mar-May, 2 Jun-Aug, 3 Sep-Nov, 4 Dec-Feb. Not the calendar quarters used above.
+  const [taxQuarter, setTaxQuarter] = React.useState(Math.floor(((currentDate.getMonth() + 10) % 12) / 3) + 1);
   const [balanceSavingId, setBalanceSavingId] = React.useState<string | null>(null);
   const [balanceDrafts, setBalanceDrafts] = React.useState<Record<string, { openingBalance: string; closingBalance: string }>>({});
   const [error, setError] = React.useState("");
@@ -244,14 +246,15 @@ export function BankReconciliation({
     entryDate: dateInputValue(transaction.entryDate),
   };
   const records = report?.internalRecords || [];
-  const downloadPacket = async (format: "pdf" | "csv") => {
+  const downloadPacket = async (format: "pdf" | "csv" | "xlsx") => {
     setError("");
     setMessage("");
     setDownloading(format);
-    const query = `year=${encodeURIComponent(year)}&quarter=${encodeURIComponent(quarter)}&format=${format}`;
+    const salesTax = format === "xlsx";
+    const query = salesTax ? `year=${encodeURIComponent(year)}&quarter=${taxQuarter}` : `year=${encodeURIComponent(year)}&quarter=${encodeURIComponent(quarter)}&format=${format}`;
     try {
       const token = localStorage.getItem("repairos_token");
-      const response = await fetch(`${API_URL}/finance/reconciliation/packet?${query}`, {
+      const response = await fetch(`${API_URL}/finance/reconciliation/${salesTax ? "sales-tax-workbook" : "packet"}?${query}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!response.ok) {
@@ -261,7 +264,7 @@ export function BankReconciliation({
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
       link.href = url;
-      link.download = `reconciliation-${year}-Q${quarter}.${format}`;
+      link.download = salesTax ? `sales-tax-${year}-Q${taxQuarter}.xlsx` : `reconciliation-${year}-Q${quarter}.${format}`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (downloadError) {
@@ -449,6 +452,10 @@ export function BankReconciliation({
         <div className="recon-download-actions">
           <button type="button" className="secondary-button" disabled={loading || Boolean(downloading)} onClick={() => void downloadPacket("pdf")}>{downloading === "pdf" ? "Downloading PDF…" : "Quarterly PDF packet"}</button>
           <button type="button" className="secondary-button" disabled={loading || Boolean(downloading)} onClick={() => void downloadPacket("csv")}>{downloading === "csv" ? "Downloading CSV…" : "Transaction CSV"}</button>
+          <select aria-label="Sales tax quarter" value={taxQuarter} disabled={Boolean(downloading)} onChange={(event) => setTaxQuarter(Number(event.target.value))}>
+            {["Mar–May", "Jun–Aug", "Sep–Nov", "Dec–Feb"].map((months, index) => <option key={months} value={index + 1}>Sales tax Q{index + 1} ({months})</option>)}
+          </select>
+          <button type="button" className="secondary-button" disabled={Boolean(downloading)} onClick={() => void downloadPacket("xlsx")}>{downloading === "xlsx" ? "Building workbook…" : "Sales tax workbook (.xlsx)"}</button>
         </div>
       </div>
 

@@ -8,6 +8,7 @@ import {
   compatible, isInflow, isoDay, loadInternalRecords, loadReconciliationReport, quarterPeriod, reviewState,
 } from '../bank-reconciliation.js';
 import { reconciliationCsv, reconciliationPdf } from '../reconciliation-packet.js';
+import { buildSalesTaxWorkbook, salesTaxPeriod } from '../sales-tax-workbook.js';
 
 function day(value: unknown, field: string) {
   const text = requiredText(value, field);
@@ -170,5 +171,20 @@ export function createReconciliationRouter(prisma: PrismaClient, upload: Request
   });
   router.get('/', report);
   router.get('/packet', report);
+  // CPA sales tax workbook from the uploaded statements. Uses NY sales tax quarters (Q3 = Sep-Nov), not calendar quarters.
+  router.get('/sales-tax-workbook', asyncHandler(async (req, res) => {
+    const year = Number(req.query.year);
+    const quarter = Number(req.query.quarter);
+    const { start, end } = salesTaxPeriod(year, quarter);
+    const inQuarter = { entryDate: { gte: start, lt: end } };
+    const [transactions, covered, excluded] = await Promise.all([
+      prisma.bankTransaction.findMany({ where: { ...inQuarter, status: { not: 'excluded' } }, orderBy: [{ entryDate: 'asc' }, { createdAt: 'asc' }] }),
+      prisma.bankStatement.findMany({ where: { periodStart: { lt: end }, periodEnd: { gte: start } }, select: { periodStart: true, periodEnd: true } }),
+      prisma.bankTransaction.count({ where: { ...inQuarter, status: 'excluded' } }),
+    ]);
+    const rows = transactions.flatMap((row) => (row.entryDate ? [{ entryDate: row.entryDate, description: row.description, amount: row.amount, direction: row.direction, type: row.type }] : []));
+    const workbook = await buildSalesTaxWorkbook({ year, quarter, rows, covered, excluded });
+    res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').attachment(`sales-tax-${year}-Q${quarter}.xlsx`).send(Buffer.from(workbook));
+  }));
   return router;
 }
